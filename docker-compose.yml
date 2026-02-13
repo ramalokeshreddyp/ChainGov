@@ -1,0 +1,56 @@
+services:
+  # Service for the local Hardhat blockchain node
+  hardhat-node:
+    build:
+      context: .
+      dockerfile: Dockerfile.hardhat
+    ports:
+      - "8545:8545"
+    networks:
+      - governance-network
+    environment:
+      - LOCALHOST_RPC_URL=http://localhost:8545
+    healthcheck:
+      test: ["CMD", "sh", "-c", "wget -q --spider http://localhost:8545 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    volumes:
+      - hardhat-data:/app/artifacts
+      - hardhat-deployments:/app/deployments
+      - frontend-data:/app/frontend-data
+      - ./cache:/app/cache
+
+  # Service for the Next.js frontend
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    ports:
+      - "3000:3000"
+    environment:
+      - NEXT_PUBLIC_RPC_URL=http://hardhat-node:8545
+      - NEXT_PUBLIC_CHAIN_ID=31337
+    depends_on:
+      hardhat-node:
+        condition: service_healthy
+    networks:
+      - governance-network
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:3000"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    volumes:
+      - frontend-data:/app/src/contracts
+
+networks:
+  governance-network:
+    driver: bridge
+
+volumes:
+  hardhat-data:
+  hardhat-deployments:
+  frontend-data:

@@ -1,0 +1,52 @@
+# Dockerfile for Hardhat Node
+FROM node:18-alpine
+
+WORKDIR /app
+
+# Install curl and wget for health checks
+RUN apk add --no-cache curl wget
+
+# Copy package files
+COPY package.json ./
+COPY hardhat.config.js ./
+COPY .env.example ./.env
+
+# Install dependencies
+RUN npm install
+
+# Copy contract files and scripts
+COPY contracts ./contracts
+COPY scripts ./scripts
+COPY test ./test
+
+# Copy pre-compiled artifacts to avoid compilation inside container
+COPY artifacts ./artifacts
+COPY cache ./cache
+
+# Create startup script with all interfaces binding
+RUN echo '#!/bin/sh' > /app/start.sh && \
+    echo 'npx hardhat node --hostname 0.0.0.0 &' >> /app/start.sh && \
+    echo 'NODE_PID=$!' >> /app/start.sh && \
+    echo 'echo "Waiting for Hardhat node to be ready..."' >> /app/start.sh && \
+    echo 'RETRY=0' >> /app/start.sh && \
+    echo 'MAX_RETRIES=60' >> /app/start.sh && \
+    echo 'while [ $RETRY -lt $MAX_RETRIES ]; do' >> /app/start.sh && \
+    echo '  if wget -q -O- --post-data='"'"'{"jsonrpc":"2.0","method":"eth_blockNumber","params":[],"id":1}'"'"' --header='"'"'Content-Type: application/json'"'"' http://127.0.0.1:8545 2>/dev/null | grep -q "result"; then' >> /app/start.sh && \
+    echo '    echo "Hardhat node is ready!"' >> /app/start.sh && \
+    echo '    break' >> /app/start.sh && \
+    echo '  fi' >> /app/start.sh && \
+    echo '  echo "Waiting for RPC... (attempt $((RETRY+1))/$MAX_RETRIES)"' >> /app/start.sh && \
+    echo '  sleep 1' >> /app/start.sh && \
+    echo '  RETRY=$((RETRY+1))' >> /app/start.sh && \
+    echo 'done' >> /app/start.sh && \
+    echo 'sleep 1' >> /app/start.sh && \
+    echo 'echo "Deploying contracts..."' >> /app/start.sh && \
+    echo 'npx hardhat run scripts/deploy.js --network localhost --no-compile || echo "Deployment failed, but node continues..."' >> /app/start.sh && \
+    echo 'wait $NODE_PID' >> /app/start.sh && \
+    chmod +x /app/start.sh
+
+# Expose Hardhat node port
+EXPOSE 8545
+
+# Start Hardhat node and deploy
+CMD ["/app/start.sh"]
